@@ -2,6 +2,8 @@
 
 A Redis-backed distributed task queue in Python with at-least-once delivery, exponential-backoff retries, a dead-letter queue, and visibility-timeout crash recovery.
 
+![demo: enqueue, retry with backoff, DLQ replay, crash recovery, throughput scaling](docs/demo.gif)
+
 ## The problem
 
 Background jobs fail in ways a naive queue doesn't handle: a worker crashes mid-job, a job fails repeatedly and needs to stop retrying forever, a burst of retries all fire at once and stampede the downstream service. TaskFlow exists to handle exactly those cases, not just the happy path of "push a job, pop a job."
