@@ -282,10 +282,14 @@ def main():
         scene_throughput(rec)
 
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    OUT_PATH.write_text(json.dumps({
+    payload = json.dumps({
         "recorded_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "events": rec.events,
-    }, indent=2), encoding="utf-8")
+    }, indent=2)
+    # newline="\n" so this committed artifact stays LF on Windows too, rather than being
+    # written CRLF and then normalised back by .gitattributes on every commit.
+    with open(OUT_PATH, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(payload + "\n")
     print(f"wrote {OUT_PATH} ({len(rec.events)} events, {rec.events[-1]['t']:.1f}s)")
 
 
