@@ -1,0 +1,8 @@
+# Normalise all text to LF, in the repository and in working trees on every OS.
+# This code runs inside Linux containers, so LF is the target everywhere and there
+# is nothing to gain from native line endings on a Windows checkout.
+* text=auto eol=lf
+
+# Binary assets git must never diff or rewrite.
+*.gif binary
+*.png binary
