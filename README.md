@@ -2,7 +2,9 @@
 
 A Redis-backed distributed task queue in Python with at-least-once delivery, exponential-backoff retries, a dead-letter queue, and visibility-timeout crash recovery.
 
-![demo: enqueue, retry with backoff, DLQ replay, crash recovery, throughput scaling](docs/demo.gif)
+![recorded session: enqueue, retry with backoff, DLQ replay, crash recovery, throughput scaling](docs/demo.gif)
+
+*A real session against a running stack — every command was executed and every output line is verbatim, including the backoff genuinely lengthening from 1.0s to 2.1s and the 5-second visibility timeout elapsing before the reap. Reproduce it with `python scripts/record_demo.py && python scripts/make_demo_gif.py`; the captured transcript is committed at [`docs/demo-session.json`](docs/demo-session.json).*
 
 ## The problem
 
@@ -12,14 +14,16 @@ Background jobs fail in ways a naive queue doesn't handle: a worker crashes mid-
 
 | Metric | Value |
 |---|---|
-| Throughput (8 workers) | 42.3 jobs/sec |
-| Throughput (4 workers) | 22.4 jobs/sec |
+| Throughput (8 workers) | 45.3 jobs/sec |
+| Throughput (4 workers) | 21.5 jobs/sec |
 | Throughput (1 worker) | 5.6 jobs/sec |
-| Enqueue latency (p50) | 5.82 ms |
-| Enqueue latency (p99) | 11.51 ms |
-| Crash recovery | Verified: worker killed mid-job, job reaped after visibility timeout and completed exactly once by another worker |
+| Enqueue latency (p50) | 5.27 ms |
+| Enqueue latency (p99) | 8.44 ms |
+| Crash recovery | Verified: worker killed mid-job, reaped 5.4s later by another worker, completed 4.0s after that with `attempts: 2` |
 
-Benchmarked with `scripts/benchmark.py`, 500 jobs per run, against the `send_email` mock task (~0.05–0.3s execution time).
+Benchmarked with `scripts/benchmark.py`, 500 jobs per run, against the `send_email` mock task (~0.05–0.3s execution time). Both the numbers above and the GIF come from the same recorded session.
+
+**Read the throughput number carefully.** It is bounded by the mock task, not by the queue: `send_email` sleeps ~0.175s on average, so 8 workers have a theoretical ceiling near 45.7 jobs/sec and this run reached 45.3. What the benchmark actually demonstrates is that scaling stays near-linear from 1 to 8 workers, which means Redis is nowhere near being the bottleneck. Measuring the queue's own ceiling would need a no-op task.
 
 ## Quick start
 

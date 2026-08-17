@@ -1,0 +1,190 @@
+{
+  "recorded_at": "2026-08-17T11:30:57",
+  "events": [
+    {
+      "t": 0.0,
+      "kind": "comment",
+      "text": "# 1. enqueue a job and watch it complete"
+    },
+    {
+      "t": 0.0,
+      "kind": "cmd",
+      "text": "curl -s -X POST http://localhost:8000/jobs -H 'Content-Type: application/json' -d '{\"task\":\"send_email\",\"args\":{\"to\":\"user@example.com\"}}'"
+    },
+    {
+      "t": 0.085,
+      "kind": "out",
+      "text": "{\"id\":\"b2ea7f44-d684-486e-ba33-088c091a5b82\",\"task\":\"send_email\",\"args\":{\"to\":\"user@example.com\"},\"status\":\"queued\",\"attempts\":0,\"max_attempts\":5,\"created_at\":1786946292.314691,\"updated_at\":1786946292.314691,\"result\":null,\"error\":null}"
+    },
+    {
+      "t": 0.359,
+      "kind": "cmd",
+      "text": "curl -s http://localhost:8000/jobs/b2ea7f44-d684-486e-ba33-088c091a5b82"
+    },
+    {
+      "t": 0.39,
+      "kind": "out_ok",
+      "text": "{\"id\":\"b2ea7f44-d684-486e-ba33-088c091a5b82\",\"task\":\"send_email\",\"args\":{\"to\":\"user@example.com\"},\"status\":\"done\",\"attempts\":1,\"max_attempts\":5,\"created_at\":1786946292.314691,\"updated_at\":1786946292.516415,\"result\":\"{\\\"sent_to\\\": \\\"user@example.com\\\", \\\"subject\\\": \\\"Hello\\\"}\",\"error\":null}"
+    },
+    {
+      "t": 0.39,
+      "kind": "comment",
+      "text": "# 2. a job that can never succeed: backoff, then the dead-letter queue"
+    },
+    {
+      "t": 0.39,
+      "kind": "cmd",
+      "text": "curl -s -X POST http://localhost:8000/jobs -H 'Content-Type: application/json' -d '{\"task\":\"send_email\",\"args\":{},\"max_attempts\":3}'"
+    },
+    {
+      "t": 0.426,
+      "kind": "out",
+      "text": "{\"id\":\"c99808e3-d9b4-4188-9909-f90af970836d\",\"task\":\"send_email\",\"args\":{},\"status\":\"queued\",\"attempts\":0,\"max_attempts\":3,\"created_at\":1786946292.6573167,\"updated_at\":1786946292.6573167,\"result\":null,\"error\":null}"
+    },
+    {
+      "t": 4.613,
+      "kind": "cmd",
+      "text": "docker compose logs --no-log-prefix worker | grep c99808e3"
+    },
+    {
+      "t": 4.832,
+      "kind": "out",
+      "text": "[23926ef826ce] running send_email (c99808e3-d9b4-4188-9909-f90af970836d) attempt 1/3"
+    },
+    {
+      "t": 4.832,
+      "kind": "out_warn",
+      "text": "[23926ef826ce] failed c99808e3-d9b4-4188-9909-f90af970836d: send_email() missing 1 required positional argument: 'to' -- retrying in 1.0s"
+    },
+    {
+      "t": 5.875,
+      "kind": "out",
+      "text": "[6aa9f868be26] running send_email (c99808e3-d9b4-4188-9909-f90af970836d) attempt 2/3"
+    },
+    {
+      "t": 5.875,
+      "kind": "out_warn",
+      "text": "[6aa9f868be26] failed c99808e3-d9b4-4188-9909-f90af970836d: send_email() missing 1 required positional argument: 'to' -- retrying in 2.1s"
+    },
+    {
+      "t": 8.819,
+      "kind": "out",
+      "text": "[23926ef826ce] running send_email (c99808e3-d9b4-4188-9909-f90af970836d) attempt 3/3"
+    },
+    {
+      "t": 8.82,
+      "kind": "out_err",
+      "text": "[23926ef826ce] failed c99808e3-d9b4-4188-9909-f90af970836d: send_email() missing 1 required positional argument: 'to' -- attempts exhausted, moved to DLQ"
+    },
+    {
+      "t": 8.82,
+      "kind": "comment",
+      "text": "# 3. inspect the dead-letter queue, then replay the job"
+    },
+    {
+      "t": 8.82,
+      "kind": "cmd",
+      "text": "curl -s http://localhost:8000/dlq"
+    },
+    {
+      "t": 8.871,
+      "kind": "out_err",
+      "text": "[{\"id\":\"c99808e3-d9b4-4188-9909-f90af970836d\",\"task\":\"send_email\",\"args\":{},\"status\":\"dead\",\"attempts\":3,\"max_attempts\":3,\"created_at\":1786946292.6573167,\"updated_at\":1786946296.646153,\"result\":null,\"error\":\"send_email() missing 1 required positional argument: 'to'\"}]"
+    },
+    {
+      "t": 8.871,
+      "kind": "cmd",
+      "text": "curl -s -X POST http://localhost:8000/dlq/c99808e3-d9b4-4188-9909-f90af970836d/replay"
+    },
+    {
+      "t": 8.909,
+      "kind": "out_ok",
+      "text": "{\"id\":\"c99808e3-d9b4-4188-9909-f90af970836d\",\"task\":\"send_email\",\"args\":{},\"status\":\"queued\",\"attempts\":0,\"max_attempts\":3,\"created_at\":1786946292.6573167,\"updated_at\":1786946297.15345,\"result\":null,\"error\":\"send_email() missing 1 required positional argument: 'to'\"}"
+    },
+    {
+      "t": 8.909,
+      "kind": "comment",
+      "text": "# 4. kill a worker mid-job -- the visibility timeout recovers it"
+    },
+    {
+      "t": 8.909,
+      "kind": "cmd",
+      "text": "curl -s -X POST http://localhost:8000/jobs -H 'Content-Type: application/json' -d '{\"task\":\"sleep_task\",\"args\":{\"seconds\":4}}'"
+    },
+    {
+      "t": 8.956,
+      "kind": "out",
+      "text": "{\"id\":\"cb57df29-47d1-4a36-af4c-cecfe92c3386\",\"task\":\"sleep_task\",\"args\":{\"seconds\":4},\"status\":\"queued\",\"attempts\":0,\"max_attempts\":5,\"created_at\":1786946297.197915,\"updated_at\":1786946297.197915,\"result\":null,\"error\":null}"
+    },
+    {
+      "t": 8.956,
+      "kind": "out",
+      "text": "[23926ef826ce] running sleep_task (cb57df29-47d1-4a36-af4c-cecfe92c3386) attempt 1/5"
+    },
+    {
+      "t": 9.178,
+      "kind": "cmd",
+      "text": "docker kill 23926ef826ce"
+    },
+    {
+      "t": 9.478,
+      "kind": "out",
+      "text": "23926ef826ce"
+    },
+    {
+      "t": 14.563,
+      "kind": "out_warn",
+      "text": "[6aa9f868be26] reaped cb57df29-47d1-4a36-af4c-cecfe92c3386 -- visibility timeout expired, requeued"
+    },
+    {
+      "t": 18.566,
+      "kind": "out_ok",
+      "text": "[63922f4d6215] done cb57df29-47d1-4a36-af4c-cecfe92c3386"
+    },
+    {
+      "t": 18.827,
+      "kind": "cmd",
+      "text": "curl -s http://localhost:8000/jobs/cb57df29-47d1-4a36-af4c-cecfe92c3386"
+    },
+    {
+      "t": 18.864,
+      "kind": "out_ok",
+      "text": "{\"id\":\"cb57df29-47d1-4a36-af4c-cecfe92c3386\",\"task\":\"sleep_task\",\"args\":{\"seconds\":4},\"status\":\"done\",\"attempts\":2,\"max_attempts\":5,\"created_at\":1786946297.197915,\"updated_at\":1786946306.811,\"result\":\"{\\\"slept\\\": 4}\",\"error\":null}"
+    },
+    {
+      "t": 18.868,
+      "kind": "comment",
+      "text": "#    -> recovered by another worker, ran 2 times total"
+    },
+    {
+      "t": 22.984,
+      "kind": "comment",
+      "text": "# 5. throughput scales with worker count (real benchmark run)"
+    },
+    {
+      "t": 22.984,
+      "kind": "cmd",
+      "text": "python scripts/benchmark.py 500"
+    },
+    {
+      "t": 168.839,
+      "kind": "out",
+      "text": "enqueue latency: p50=5.27ms p99=8.44ms"
+    },
+    {
+      "t": 168.839,
+      "kind": "out",
+      "text": "workers=1 jobs=500 throughput=5.6 jobs/sec"
+    },
+    {
+      "t": 168.839,
+      "kind": "out",
+      "text": "workers=4 jobs=500 throughput=21.5 jobs/sec"
+    },
+    {
+      "t": 168.839,
+      "kind": "out_ok",
+      "text": "workers=8 jobs=500 throughput=45.3 jobs/sec"
+    }
+  ]
+}
