@@ -1,12 +1,15 @@
+import functools
 import json
 import math
+import os
 import subprocess
 import sys
 import time
 import urllib.request
+from pathlib import Path
 
-API = "http://localhost:8000"
-REDIS_CONTAINER = "taskflow-redis-1"
+API = os.environ.get("TASKFLOW_API", "http://localhost:8000")
+PROJECT_DIR = Path(__file__).resolve().parent.parent
 
 
 def post_job(task: str, args: dict) -> tuple[dict, float]:
@@ -19,9 +22,24 @@ def post_job(task: str, args: dict) -> tuple[dict, float]:
     return result, (t1 - t0)
 
 
-def redis_cli(*args: str) -> str:
+@functools.lru_cache(maxsize=1)
+def redis_container() -> str:
+    """Ask compose for the redis container id, so this works from any checkout directory."""
     out = subprocess.run(
-        ["docker", "exec", REDIS_CONTAINER, "redis-cli", *args],
+        ["docker", "compose", "ps", "-q", "redis"],
+        cwd=PROJECT_DIR, capture_output=True, text=True, check=True,
+    )
+    ids = out.stdout.split()
+    if not ids:
+        sys.exit("redis is not running -- start the stack with 'docker compose up -d' first")
+    return ids[0]
+
+
+def redis_cli(*args: str) -> str:
+    # Resolved once, then plain `docker exec`: `docker compose exec` re-resolves the
+    # project on every call, which is too slow for the poll loop in measure_throughput.
+    out = subprocess.run(
+        ["docker", "exec", redis_container(), "redis-cli", *args],
         capture_output=True, text=True, check=True,
     )
     return out.stdout.strip()
@@ -47,7 +65,7 @@ def measure_enqueue_latency(samples: int = 100) -> tuple[float, float]:
 def measure_throughput(n_jobs: int, workers: int) -> float:
     subprocess.run(
         ["docker", "compose", "up", "-d", "--scale", f"worker={workers}"],
-        cwd="C:/Projects/Resume Building/taskflow", capture_output=True, check=True,
+        cwd=PROJECT_DIR, capture_output=True, check=True,
     )
     time.sleep(2)
     redis_cli("FLUSHDB")
