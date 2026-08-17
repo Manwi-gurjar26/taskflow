@@ -64,6 +64,8 @@ def _load_job(job_id: str) -> JobStatus | None:
     data = r.hgetall(task_key(job_id))
     if not data:
         return None
+    # Redis hash values are strings, so args and result both round-trip through JSON.
+    # An unfinished job stores result as "", which reads back as None rather than {}.
     return JobStatus(
         id=data["id"],
         task=data["task"],
@@ -73,6 +75,6 @@ def _load_job(job_id: str) -> JobStatus | None:
         max_attempts=int(data["max_attempts"]),
         created_at=float(data["created_at"]),
         updated_at=float(data["updated_at"]),
-        result=data.get("result") or None,
+        result=json.loads(data["result"]) if data.get("result") else None,
         error=data.get("error") or None,
     )

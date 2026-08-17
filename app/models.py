@@ -18,5 +18,5 @@ class JobStatus(BaseModel):
     max_attempts: int
     created_at: float
     updated_at: float
-    result: Optional[str] = None
+    result: Optional[dict[str, Any]] = None
     error: Optional[str] = None
