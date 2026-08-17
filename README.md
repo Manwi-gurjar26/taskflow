@@ -42,6 +42,43 @@ curl localhost:8000/jobs/<id>
 
 Available tasks (see `app/tasks.py`): `send_email`, `resize_image`, `sleep_task`.
 
+## Tests
+
+```bash
+docker compose run --rm tests
+```
+
+42 tests, ~2 seconds, against a **real Redis rather than a fake one**. That is deliberate: the design rests on Redis's own atomicity guarantees — `BRPOP` handing an element to exactly one caller, `ZREM` returning 1 only for the caller that removed it — and a simulation would not prove those hold. They run on database 15, so a test run can never flush the database the stack is using.
+
+| Area | What is pinned down |
+|---|---|
+| Backoff curve | Delay doubles per attempt, caps at 30s, and the jitter is actually applied |
+| Retries | A failure is scheduled ahead of now; only jobs whose time has come get requeued |
+| Dead-letter queue | The job arrives on attempt N and not N−1; a dead job is not also left scheduled to retry |
+| Crash recovery | An expired lease is requeued, a live one is left alone, and the lease is released even when the task raises |
+| The atomic claim | When every worker sees the same expired entry, exactly one of them requeues it |
+| API contract | Unknown task → 400, `result` is an object not a string, replay resets attempts and can only succeed once |
+
+**The suite is mutation-tested**, because a green suite proves nothing on its own:
+
+```bash
+python scripts/mutate.py
+```
+
+That breaks 13 guarantees one at a time — drops the `ZREM` claim guard, shifts the DLQ comparison off by one, removes the `finally` that releases a lease, strips the jitter — and reports whether the suite noticed. All 13 are currently caught. It restores every file in a `finally` and re-checks the baseline at the end.
+
+Writing these found a real bug: a job could reach the DLQ while still holding a pending entry in `taskflow:delayed`, which would later come due and re-run a job already declared dead. Reachable whenever a task overruns its visibility timeout and a second worker reaps it mid-flight. Both terminal states now clear the delayed entry.
+
+To iterate faster, run them on the host instead. Use a virtual environment — `requirements-dev.txt` pins the same versions the image uses, so installing it into a system Python will happily downgrade whatever you already had there:
+
+```bash
+python -m venv .venv
+. .venv/bin/activate          # Windows: .venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+docker compose up -d redis    # the suite needs redis on localhost:6379
+pytest
+```
+
 ## How it works
 
 ```
